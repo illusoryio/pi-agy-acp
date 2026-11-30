@@ -19,14 +19,13 @@ import {
   realpathSync,
   statSync,
   lstatSync,
-  readdirSync,
   type BigIntStats,
   type Stats,
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, isAbsolute, join, resolve } from 'node:path'
 import { readJson } from './config.ts'
-import { removeArtifacts } from './session-db.ts'
+import { removeStaleArtifacts } from './session-db.ts'
 import { atomicWriteFile } from './util.ts'
 
 export { atomicWriteFile }
@@ -470,28 +469,7 @@ export function prepareHome(
     ].join('\n'),
   )
   const appData = ensureRealDirectory(home, ['agy'])
-  if (options.cleanArtifacts !== false) {
-    // Pi owns conversation history; cold startup cleans stale ACP artifacts from prior processes.
-    // shortcut: cleanup requires an exclusive home; add locking before supporting shared homes.
-    removeArtifacts(appData, [
-      'conversations',
-      'brain',
-      'annotations',
-      'conversation_summaries.db',
-      'conversation_summaries.db-wal',
-      'conversation_summaries.db-shm',
-      'conversation_summaries.db-journal',
-      'jetbox_summaries_proto.pb',
-    ])
-    try {
-      removeArtifacts(
-        home,
-        readdirSync(home).filter((name) => /^acp\.log\.\d+$/.test(name)),
-      )
-    } catch {
-      // Log cleanup is best-effort when the home cannot be listed.
-    }
-  }
+  if (options.cleanArtifacts !== false) removeStaleArtifacts(home)
   try {
     syncOAuthToken(home, userHome, env)
   } catch (error) {

@@ -8,6 +8,7 @@ import {
   rmSync,
   symlinkSync,
   writeFileSync,
+  utimesSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -424,11 +425,14 @@ test('resolveSessionDbPath rejects -journal symlinks/dirs and artifact cleanup h
   removeSessionArtifacts(home, 'linked')
   assert.equal(readFileSync(join(extAnnotations, 'linked.pbtxt'), 'utf8'), 'keep')
 
-  // prepareHome cleans annotations and conversation_summaries.db-journal on startup.
+  // prepareHome cleans abandoned annotations and conversation_summaries.db-journal on startup.
   rmSync(join(home, 'agy', 'annotations'), { recursive: true, force: true })
   mkdirSync(join(home, 'agy', 'annotations'), { recursive: true })
   writeFileSync(join(home, 'agy', 'annotations', 'stale.pbtxt'), 'stale')
   writeFileSync(join(home, 'agy', 'conversation_summaries.db-journal'), 'stale')
+  const old = new Date(Date.now() - 73 * 60 * 60 * 1000)
+  utimesSync(join(home, 'agy', 'annotations', 'stale.pbtxt'), old, old)
+  utimesSync(join(home, 'agy', 'conversation_summaries.db-journal'), old, old)
   prepareHome(home, join(home, 'no-user-auth'))
   assert.equal(existsSync(join(home, 'agy', 'annotations', 'stale.pbtxt')), false)
   assert.equal(

@@ -71,7 +71,7 @@ function isolateHome(t) {
   return root
 }
 
-test('startup removes stale ACP data and numeric log backups while preserving persistent files', (t) => {
+test('startup removes abandoned ACP data and dead-process log backups while preserving persistent files', (t) => {
   const home = isolateHome(t)
   const stale = [
     'agy/conversations/session.db',
@@ -82,8 +82,8 @@ test('startup removes stale ACP data and numeric log backups while preserving pe
     'agy/conversation_summaries.db-wal',
     'agy/conversation_summaries.db-shm',
     'agy/jetbox_summaries_proto.pb',
-    'acp.log.123',
-    'acp.log.456',
+    'acp.log.99999998',
+    'acp.log.99999999',
   ]
   const retained = [
     'acp.log',
@@ -98,6 +98,9 @@ test('startup removes stale ACP data and numeric log backups while preserving pe
     mkdirSync(join(path, '..'), { recursive: true })
     writeFileSync(path, name)
   }
+  const old = new Date(Date.now() - 73 * 60 * 60 * 1000)
+  for (const name of [...stale, 'agy/brain/session'])
+    utimesSync(join(home, name), old, old)
   const workspace = prepareHome(home, join(home, 'no-user-auth'))
   assert.equal(existsSync(workspace), true)
   for (const name of stale)

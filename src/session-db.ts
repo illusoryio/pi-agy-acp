@@ -6,6 +6,7 @@
 
 import {
   lstatSync,
+  readdirSync,
   realpathSync,
   rmSync,
   type BigIntStats,
@@ -128,6 +129,109 @@ export function removeSessionArtifacts(home: string, sessionId: string): void {
   ])
   removeArtifacts(join(appData, 'brain'), [sessionId])
   removeArtifacts(join(appData, 'annotations'), [`${sessionId}.pbtxt`])
+}
+
+/**
+ * Age after which a conversation's files belong to no live session. Every
+ * session removes its own files when it closes, so the startup sweep only finds
+ * leftovers of crashed processes; anything written more recently may belong to
+ * another Pi process that shares this home.
+ */
+export const STALE_ARTIFACT_MS = 72 * 60 * 60 * 1000
+
+const CONVERSATION_SUFFIXES = ['.db', '.db-wal', '.db-shm', '.db-journal']
+const SUMMARY_STORES = [
+  'conversation_summaries.db',
+  'conversation_summaries.db-wal',
+  'conversation_summaries.db-shm',
+  'conversation_summaries.db-journal',
+  'jetbox_summaries_proto.pb',
+]
+const ROTATED_LOG = /^acp\.log\.(\d+)$/
+const MAX_MTIME_WALK = 10_000
+
+function listNames(directory: string): string[] {
+  if (!isRealDirectory(directory)) return []
+  try {
+    return readdirSync(directory)
+  } catch {
+    return []
+  }
+}
+
+/** Newest mtime under `path`; `Infinity` (keep) when the walk is too large to finish. */
+function newestMtime(path: string, budget = { left: MAX_MTIME_WALK }): number {
+  let st: Stats
+  try {
+    st = lstatSync(path)
+  } catch {
+    return 0
+  }
+  let newest = st.mtimeMs
+  if (!st.isDirectory()) return newest
+  for (const name of listNames(path)) {
+    if (--budget.left <= 0) return Number.POSITIVE_INFINITY
+    newest = Math.max(newest, newestMtime(join(path, name), budget))
+  }
+  return newest
+}
+
+function isLiveProcess(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException)?.code === 'EPERM'
+  }
+}
+
+/**
+ * Remove leftovers of crashed ACP processes from a home that other Pi
+ * processes may be using: conversations with no write for `maxAgeMs`, the
+ * shared summary store once nothing has written it for as long, and rotated
+ * logs whose process has exited.
+ * @param home - isolated `--gemini-dir` root.
+ * @param maxAgeMs - idle age after which a conversation counts as abandoned.
+ * @param now - current time in epoch milliseconds.
+ */
+export function removeStaleArtifacts(
+  home: string,
+  maxAgeMs: number = STALE_ARTIFACT_MS,
+  now: number = Date.now(),
+): void {
+  const appData = join(home, 'agy')
+  if (isRealDirectory(appData)) {
+    const ids = new Set<string>()
+    for (const name of listNames(join(appData, 'conversations'))) {
+      const suffix = CONVERSATION_SUFFIXES.find((s) => name.endsWith(s))
+      if (suffix) ids.add(name.slice(0, -suffix.length))
+    }
+    for (const name of listNames(join(appData, 'brain'))) ids.add(name)
+    for (const name of listNames(join(appData, 'annotations')))
+      if (name.endsWith('.pbtxt')) ids.add(name.slice(0, -'.pbtxt'.length))
+    for (const id of ids) {
+      if (!isValidSessionId(id)) continue
+      const newest = Math.max(
+        ...CONVERSATION_SUFFIXES.map((s) =>
+          newestMtime(join(appData, 'conversations', `${id}${s}`)),
+        ),
+        newestMtime(join(appData, 'brain', id)),
+        newestMtime(join(appData, 'annotations', `${id}.pbtxt`)),
+      )
+      if (now - newest > maxAgeMs) removeSessionArtifacts(home, id)
+    }
+    const storeNewest = Math.max(
+      ...SUMMARY_STORES.map((name) => newestMtime(join(appData, name))),
+    )
+    if (now - storeNewest > maxAgeMs) removeArtifacts(appData, SUMMARY_STORES)
+  }
+  removeArtifacts(
+    home,
+    listNames(home).filter((name) => {
+      const match = ROTATED_LOG.exec(name)
+      return match !== null && !isLiveProcess(Number(match[1]))
+    }),
+  )
 }
 
 function readVarint(

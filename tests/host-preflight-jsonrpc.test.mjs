@@ -251,7 +251,7 @@ test('prepareHome rejects symlinked settings.json, writes atomically, and warns 
   assert.equal(existsSync(join(externalConfig, 'plugins')), false)
 })
 
-test('prepareHome preserves session artifacts when cleanArtifacts is false and cleans them by default', (t) => {
+test('prepareHome preserves session artifacts when cleanArtifacts is false and cleans only stale ones by default', (t) => {
   const root = makeTempRoot(t, 'pi-prepare-home-preserve-')
   const home = join(root, 'home')
   const userHome = join(root, 'no-user-auth')
@@ -261,6 +261,9 @@ test('prepareHome preserves session artifacts when cleanArtifacts is false and c
   mkdirSync(join(home, 'agy', 'brain', 's1'), { recursive: true })
   writeFileSync(dbPath, 'sqlite-db')
   writeFileSync(brainNote, 'brain-note')
+  const old = new Date(Date.now() - 73 * 60 * 60 * 1000)
+  for (const path of [dbPath, brainNote, join(home, 'agy', 'brain', 's1')])
+    utimesSync(path, old, old)
 
   prepareHome(home, userHome, {}, undefined, { cleanArtifacts: false })
   assert.equal(existsSync(dbPath), true)
@@ -269,6 +272,31 @@ test('prepareHome preserves session artifacts when cleanArtifacts is false and c
   prepareHome(home, userHome, {})
   assert.equal(existsSync(dbPath), false)
   assert.equal(existsSync(brainNote), false)
+})
+
+test('one pi startup leaves another live pi session and log in place on a shared home', (t) => {
+  const root = makeTempRoot(t, 'pi-prepare-home-shared-')
+  const home = join(root, 'home')
+  const userHome = join(root, 'no-user-auth')
+  const conversations = join(home, 'agy', 'conversations')
+  mkdirSync(conversations, { recursive: true })
+  mkdirSync(join(home, 'agy', 'brain', 'live', '.system_generated'), { recursive: true })
+  const live = [
+    join(conversations, 'live.db'),
+    join(conversations, 'live.db-wal'),
+    join(home, 'agy', 'brain', 'live', '.system_generated', 'step.md'),
+    join(home, 'agy', 'conversation_summaries.db'),
+    join(home, `acp.log.${process.pid}`),
+  ]
+  const deadLog = join(home, 'acp.log.99999999')
+  for (const path of [...live, deadLog]) writeFileSync(path, 'x')
+  const old = new Date(Date.now() - 73 * 60 * 60 * 1000)
+  utimesSync(join(conversations, 'live.db'), old, old)
+  utimesSync(deadLog, old, old)
+
+  prepareHome(home, userHome, {})
+  for (const path of live) assert.equal(existsSync(path), true, path)
+  assert.equal(existsSync(deadLog), false)
 })
 
 test('runtime warns instead of failing openSession when OAuth token sync fails', async (t) => {

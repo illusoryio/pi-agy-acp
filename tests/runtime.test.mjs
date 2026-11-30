@@ -254,6 +254,8 @@ test('a process restart cleans leftovers even when preflight metadata is cached'
   const leftover = join(home, 'agy', 'conversations', 'stale.db')
   mkdirSync(join(leftover, '..'), { recursive: true })
   writeFileSync(leftover, 'stale session')
+  const old = new Date(Date.now() - 73 * 60 * 60 * 1000)
+  utimesSync(leftover, old, old)
   proc.stop()
   await runtime.ensureReady()
   assert.equal(existsSync(leftover), false)
