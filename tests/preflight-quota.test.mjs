@@ -43,6 +43,8 @@ import { formatQuota, formatStatus } from '../src/format.ts'
 import { runCommand, spawnAcp } from '../src/host.ts'
 import { parseUsage, QuotaReader, readLoggedEmail } from '../src/quota.ts'
 
+process.env.PI_AGY_PROVIDER = '1'
+
 function restoreEnv(key, value) {
   delete process.env[key]
   Object.assign(
@@ -460,6 +462,7 @@ test('quota command survives failed optional model discovery', async (t) => {
   const handlers = new Map()
   let cmd, notice
   extension({
+    registerTool() {},
     registerProvider() {},
     on(name, fn) {
       handlers.set(name, fn)
@@ -557,6 +560,7 @@ test('provider registration is lazy, refresh respects context, and catalog chang
     handlers = new Map()
   let command
   extension({
+    registerTool() {},
     registerProvider(_name, provider) {
       registrations.push(provider)
       // Pi restores local catalogs immediately after each registration.
@@ -1116,6 +1120,7 @@ test('commands route formatted notices and reject unknown arguments without quer
     async () => snapshot,
   )
   extension({
+    registerTool() {},
     registerProvider() {},
     on(name, handler) {
       handlers.set(name, handler)
@@ -1197,6 +1202,7 @@ test('TUI quota loader closes on completion or Escape and suppresses late result
       renders = 0
     const notices = []
     extension({
+      registerTool() {},
       registerProvider() {},
       on(name, handler) {
         handlers.set(name, handler)
@@ -1343,6 +1349,7 @@ test('quota queries directly outside TUI or when custom UI is unavailable', asyn
   const handlers = new Map()
   let command
   extension({
+    registerTool() {},
     registerProvider() {},
     on(name, handler) {
       handlers.set(name, handler)

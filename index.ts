@@ -24,6 +24,7 @@ import {
 } from './src/format.ts'
 import type { QuotaSnapshot } from './src/quota.ts'
 import { keepGoing } from './src/nudge.ts'
+import { registerConsultTool } from './src/consult.ts'
 
 export default function (
   pi: ExtensionAPI,
@@ -36,6 +37,9 @@ export default function (
     command: process.env.PI_AGY_COMMAND || '',
     home: process.env.PI_AGY_HOME || '',
   }
+  registerConsultTool(pi, config.command, host.runCommand ?? runCommand)
+  // Antigravity terms clause 6(b) bans using agy as a model proxy behind Pi's agent loop.
+  if (process.env.PI_AGY_PROVIDER !== '1') return
   let refreshDepth = 0
   const createRuntime = () =>
     new AntigravityRuntime({

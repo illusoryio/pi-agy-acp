@@ -18,6 +18,10 @@ pi -e ./index.ts
 
 ## Request flow
 
+`index.ts` always registers the `agy_consult` tool (`src/consult.ts`), which
+runs one headless `agy -p` per call through `runCommand`. The provider flow
+below runs only with `PI_AGY_PROVIDER=1`.
+
 1. `index.ts` registers the `antigravity-acp` provider and Pi lifecycle hooks.
    The first live request starts `agy acp --process-per-session` and a loopback
    MCP HTTP/SSE bridge.
@@ -48,9 +52,10 @@ SQLite telemetry, and transport boundary invariants.
 | `src/config.ts` | Default runtime thresholds, effort/display types, and atomic `settings.json` persistence. |
 | `src/host.ts`, `src/preflight.ts`, `src/session-db.ts` | Subprocess management and env/stderr hardening, binary discovery/fingerprinting/OAuth sync, and read-only session SQLite telemetry/error inspection and artifact cleanup. |
 | `src/catalog.ts`, `src/quota.ts`, `src/format.ts`, `src/util.ts` | Model catalog persistence, `/usage` quota reader and login-log email lookup, TUI notice formatting and model-to-group matching, and shared utilities. |
+| `src/consult.ts` | The `agy_consult` tool: headless `agy` argv, verdict schema, and JSON result parsing. |
 | `src/nudge.ts` | Pilot keep-going nudge: the `agent_before_settle` trigger, Rex lane allowlist, and `nudge.log`. |
 | `src/version.ts` | Package version read from `package.json` for ACP/MCP handshakes. |
-| `tests/` | Scripted local `agy` fixture (`fake-agy.mjs`), unit tests, and Pi integration tests. |
+| `tests/` | Scripted local `agy` fixtures (`fake-agy.mjs` for ACP, `fake-agy-consult.mjs` for headless `-p`), unit tests, and Pi integration tests. |
 
 Upstream provenance and licensing are recorded in [NOTICE](../NOTICE) and
 [LICENSE](../LICENSE).
@@ -60,7 +65,7 @@ Upstream provenance and licensing are recorded in [NOTICE](../NOTICE) and
 ```sh
 npm run check
 npm test
-pi --no-extensions -e ./index.ts --list-models antigravity-acp
+PI_AGY_PROVIDER=1 pi --no-extensions -e ./index.ts --list-models antigravity-acp
 ```
 
 Tests run directly with Node's native TypeScript support using a scripted local

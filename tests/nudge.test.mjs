@@ -13,6 +13,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import extension from '../index.ts'
 
+process.env.PI_AGY_PROVIDER = '1'
+
 const provider = 'antigravity-acp'
 const NUDGE =
   "Harness: you ended your turn after naming a next step. Do that step now. If something blocks it, say exactly what blocks it and what you already tried; don't hand off work you can do yourself."
@@ -115,6 +117,7 @@ function lane(t, lanes = ['sdk']) {
   })
   const handlers = new Map()
   extension({
+    registerTool() {},
     registerProvider() {},
     registerCommand() {},
     on(name, handler) {

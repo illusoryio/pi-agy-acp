@@ -4,7 +4,36 @@ For installation and your first request, start with the
 [installation guide](../README.md#install). For internal protocol and runtime
 details, see [architecture](architecture.md).
 
+## agy_consult
+
+`agy_consult` runs one headless `agy` turn in `cwd` with these flags, each
+checked against `agy` 1.5.20:
+
+| Flag | Behaviour |
+| --- | --- |
+| `-p <prompt>` | One non-interactive turn. A fixed read-only preamble precedes the task, so a task that starts with `/` never expands as a slash command. The preamble tells agy to read files only with its file tools, because a denied shell command ends agy's turn with no answer. |
+| `--mode plan` | agy's read-only planning mode. Asked to edit a file, agy writes a plan into its own `brain/` directory and leaves the file unchanged. |
+| `--sandbox` | Terminal restrictions. Headless mode also denies any shell command it cannot prompt for and reports it in `denied_actions`. |
+| `--output-format json` | One JSON object: `status`, `response`, `conversation_id`, `usage`, `denied_actions`, and `structured_output` when a schema is set. |
+| `--effort <level>` | Reasoning effort for the turn. |
+| `--add-dir <cwd>` | Adds `cwd` to agy's workspace. |
+| `--json-schema <schema>` | `verify` only. agy fills `structured_output` with the verdict object. |
+
+The tool does not pass `--disable-slash-commands`. With it, `agy` 1.5.20 prints
+`--mode plan has no effect while slash command expansion is disabled`, and a
+prompt asking agy to edit a file did change it.
+
+A non-zero exit, a status other than `SUCCESS`, an empty answer, or a missing
+or invalid verdict in `verify` mode becomes a tool error with agy's stderr
+tail. The timeout and Pi's abort signal kill the `agy` process group
+(`SIGTERM`, then `SIGKILL` after one second). The tool runs agy with the
+user's own environment and sign-in. It does not read, copy, or pass
+`antigravity-oauth-token`, and it does not use `PI_AGY_HOME`.
+
 ## Commands
+
+The `/agy-acp` command registers only with `PI_AGY_PROVIDER=1`; see
+[Antigravity terms](../README.md#antigravity-terms).
 
 | Command | Behavior |
 | --- | --- |
@@ -129,6 +158,7 @@ Set environment variables before starting Pi:
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
+| `PI_AGY_PROVIDER` | Set to `1` to register the `antigravity-acp` provider and `/agy-acp`. Not for use as the model behind Pi's agent loop under [Antigravity terms](../README.md#antigravity-terms) clause 6(b). | Unset (only `agy_consult`) |
 | `PI_AGY_COMMAND` | Absolute path to the `agy` executable. | Automatic discovery. |
 | `PI_AGY_HOME` | Dedicated directory for this extension's state. | `~/.pi/agent/cache/antigravity-acp` |
 | `PI_AGY_QUOTA_DISPLAY` | Startup quota display mode (`used` or `remaining`), overriding `settings.json` for startup. Invalid values are ignored; `/agy-acp quota <mode>` overrides it for the active session. | `settings.json`, then `used` |

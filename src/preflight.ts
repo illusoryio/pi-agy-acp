@@ -52,6 +52,8 @@ export interface CommandOptions {
   abortOnStderr?: RegExp
   /** Cancel the command externally. */
   signal?: AbortSignal
+  /** Working directory of the command. */
+  cwd?: string
 }
 
 /** Runs one helper command to completion. */

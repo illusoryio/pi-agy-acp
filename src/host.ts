@@ -198,6 +198,7 @@ export const runCommand: CommandRunner = (
     }
     const maxStdoutBytes = options?.maxStdoutBytes ?? DEFAULT_MAX_STDOUT_BYTES
     const child = spawn(argv[0]!, argv.slice(1), {
+      cwd: options?.cwd,
       env: buildAgyEnv(),
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: process.platform !== 'win32',

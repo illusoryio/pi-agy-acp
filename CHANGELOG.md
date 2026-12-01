@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0 (2026-12-01)
+
+
+### Features
+
+* **consult:** new `agy_consult` tool. It runs the official `agy` CLI headless (`-p --mode plan --sandbox --output-format json --effort --add-dir`) in `cwd` for `advise` or `verify`; `verify` adds `--json-schema` and returns a `{verdict, head?, findings}` object. The timeout and Pi's abort kill agy's process tree, and the tool never reads or passes agy's OAuth token
+
+
+### BREAKING CHANGES
+
+* **provider:** the `antigravity-acp` provider and `/agy-acp` no longer register by default. Antigravity's terms clause 6(b) (2026-12-01) ban using the harness as a raw model proxy for an external agent loop. `PI_AGY_PROVIDER=1` opts back in; it is not for use as the model behind Pi's agent loop
+
 ## 0.2.9 (2026-12-01)
 
 

@@ -11,6 +11,8 @@ import { binaryFingerprint } from '../src/preflight.ts'
 import { QuotaReader } from '../src/quota.ts'
 import { formatQuotaStatus, quotaForModel } from '../src/format.ts'
 
+process.env.PI_AGY_PROVIDER = '1'
+
 const provider = 'antigravity-acp'
 const tick = () => new Promise((resolve) => setImmediate(resolve))
 
@@ -124,6 +126,7 @@ function mountExtension(t, options = {}) {
   const onRegister = options.onRegister ?? (() => {})
   extension(
     {
+      registerTool() {},
       registerProvider(_name, definition) {
         registrations.push(definition)
         onRegister()

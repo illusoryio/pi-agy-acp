@@ -825,6 +825,7 @@ import extension from ${JSON.stringify(join(repoRoot, 'index.ts'))}
 let provider
 extension(
   {
+    registerTool() {},
     registerProvider(_name, def) { provider = def },
     registerCommand() {},
     on() {},
@@ -868,6 +869,7 @@ process.exit(0)
           USERPROFILE: userHome,
           PI_AGY_HOME: piHome,
           PI_AGY_COMMAND: fakeAgy,
+          PI_AGY_PROVIDER: '1',
           ...extraEnv,
         },
       })

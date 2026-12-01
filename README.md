@@ -3,10 +3,12 @@
 [![CI](https://github.com/fdkevin0/pi-agy-acp/actions/workflows/ci.yml/badge.svg)](https://github.com/fdkevin0/pi-agy-acp/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/pi-agy-acp)](https://www.npmjs.com/package/pi-agy-acp)
 
-Use Google Antigravity in Pi through the official, locally installed `agy` CLI.
-This extension registers the `antigravity-acp` provider and lets Pi execute the
-model's tool calls. It supports streaming text and reasoning, images, and
-parallel tool calls.
+Ask Google Antigravity for advice or an independent verification from Pi. The
+`agy_consult` tool runs the official, locally installed `agy` CLI headless and
+read-only, and returns its answer, plus a verdict object in `verify` mode.
+
+The `antigravity-acp` model provider from earlier versions no longer registers
+by default; see [Antigravity terms](#antigravity-terms).
 
 ## Prerequisites
 
@@ -40,10 +42,53 @@ installation. See [development setup](docs/development.md) for local testing.
 
 ## Usage
 
-Start `pi`, then use `/model` to select a model under `antigravity-acp` (or run
-`/agy-acp refresh` to force a live catalog refresh). Available models and
-reasoning levels are discovered dynamically from your Antigravity account and
-cached locally in `catalog.json`.
+Any Pi session can call `agy_consult`:
+
+| Parameter | Meaning |
+| --- | --- |
+| `task` | The question, or the change and claim to verify. |
+| `mode` | `advise` returns agy's answer. `verify` also returns `{verdict: PASS\|PARTIAL\|FAIL, head?, findings: [{severity, file, line?, failurePath, smallestFix}]}`. |
+| `cwd` | Directory agy reads; defaults to the session's cwd. |
+| `effort` | `low`, `medium`, `high` (default), or `xhigh`. |
+| `timeoutSec` | Defaults to 600. The timeout and Pi's abort kill agy's whole process tree. |
+
+The tool runs, in `cwd`:
+
+```sh
+agy -p <preamble + task> --mode plan --sandbox --output-format json \
+  --effort <effort> --add-dir <cwd> [--json-schema <verdict schema>]
+```
+
+agy reads files but cannot edit them, and headless mode denies its shell
+commands, so put a diff or command output in the task. agy uses its own
+sign-in; the tool never reads or passes its OAuth token. Each call uses your
+Antigravity quota. See [agy_consult](docs/reference.md#agy_consult) for flag
+details.
+
+## Antigravity terms
+
+[Antigravity's additional terms](https://antigravity.google/terms/), clause 6
+(updated 2026-12-01), decide what this extension may do:
+
+- **Allowed:** running the unmodified harness through its supported interfaces,
+  including "calling it as a tool or subagent from another harness" and "using
+  the Antigravity CLI in headless mode". `agy_consult` does this: agy runs its
+  own agent, tools, and prompt, and Pi only reads the answer.
+- **Not allowed:** clause 6(b), "repurposing the Antigravity harness to act as a
+  raw model proxy for an external agent loop or inference backend". The
+  `antigravity-acp` provider does this: Pi's agent loop drives agy as its model,
+  sends Pi's prompt and history, and runs the tool calls itself.
+
+The provider code stays for reference and testing behind `PI_AGY_PROVIDER=1`.
+Do not use it as the model behind Pi's agent loop on an Antigravity account.
+
+## Opt-in provider
+
+With `PI_AGY_PROVIDER=1`, the extension also registers the `antigravity-acp`
+provider and the `/agy-acp` command. Use `/model` to select a model under
+`antigravity-acp` (or run `/agy-acp refresh` to force a live catalog refresh).
+Available models and reasoning levels are discovered dynamically from your
+Antigravity account and cached locally in `catalog.json`.
 
 | Command | Purpose |
 | --- | --- |
