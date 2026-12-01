@@ -30,8 +30,13 @@ Working directory is `<PI_AGY_HOME>/workspace`. ACP JSON-RPC timeouts:
 
 - `session/new` and `session/resume` both send
   `_meta.antigravity.systemPrompt.append` = `sessionSystemPrompt()`: the static
-  MCP routing preamble, Pi's system prompt (`<system_instructions>`), and the
-  full schemas of compacted tools (`<harness_tool_instructions>`). `agy` takes
+  MCP routing preamble (including the rule that string arguments are raw
+  values without JSON-style escapes), Pi's system prompt
+  (`<system_instructions>`), and the full schemas of compacted tools
+  (`<harness_tool_instructions>`). Each tool renders as a `<tool name="...">`
+  block: the description as raw text, then its JSON parameter schema in
+  `<parameters>`. A JSON-encoded description would show every quote in its
+  examples as `\"`, which the agent can copy into its own arguments. `agy` takes
   the append outside its 192,000-byte single-`USER_INPUT` limit and keeps none
   of it across `session/resume`, so a resume sends it again. Live sessions
   register the local `pi` MCP server; discovery (`warmup`) sessions pass

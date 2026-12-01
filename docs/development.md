@@ -48,6 +48,7 @@ SQLite telemetry, and transport boundary invariants.
 | `src/config.ts` | Default runtime thresholds, effort/display types, and atomic `settings.json` persistence. |
 | `src/host.ts`, `src/preflight.ts`, `src/session-db.ts` | Subprocess management and env/stderr hardening, binary discovery/fingerprinting/OAuth sync, and read-only session SQLite telemetry/error inspection and artifact cleanup. |
 | `src/catalog.ts`, `src/quota.ts`, `src/format.ts`, `src/util.ts` | Model catalog persistence, `/usage` quota reader and login-log email lookup, TUI notice formatting and model-to-group matching, and shared utilities. |
+| `src/nudge.ts` | Pilot keep-going nudge: the `agent_before_settle` trigger, Rex lane allowlist, and `nudge.log`. |
 | `src/version.ts` | Package version read from `package.json` for ACP/MCP handshakes. |
 | `tests/` | Scripted local `agy` fixture (`fake-agy.mjs`), unit tests, and Pi integration tests. |
 

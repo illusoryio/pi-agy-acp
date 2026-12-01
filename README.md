@@ -56,6 +56,10 @@ After an Antigravity turn settles, the status bar shows quota usage (for example
 `AGY 20%`, or `AGY 80%` in `remaining` mode) and warns when quota is low; see
 [quota status](docs/reference.md#quota-status-and-warnings).
 
+A pilot [keep-going nudge](docs/reference.md#keep-going-nudge-pilot) can ask
+Antigravity models to take a next step they announced but did not take. It is
+off unless the lane is listed in `~/.pi/agent/agy-nudge.json`.
+
 Default prices are zero, not a promise of free calls. Pi pricing overrides are
 used when configured.
 

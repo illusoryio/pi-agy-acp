@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.9 (2026-12-01)
+
+
+### Features
+
+* **nudge:** pilot "keep going" nudge. When an `antigravity-acp` run ends on a reply that names a next step without taking it or asking anything, `agent_before_settle` appends one harness message telling the model to take that step, at most once per user or peer prompt. Off unless the Rex lane's label is in `~/.pi/agent/agy-nudge.json`; never for subagent workers; `PI_AGY_NUDGE=0` turns it off. Each nudge appends one line to `<PI_AGY_HOME>/nudge.log`
+
+
+### Bug Fixes
+
+* **prompt:** the appended system prompt tells the agent that tool arguments are raw values with no JSON-style `\"` escapes, and that `codemode` takes raw JavaScript source
+* **prompt:** `<harness_tool_instructions>` and `<harness_tool_update>` render each tool description as raw text in a `<tool>` block instead of a JSON string, so quotes in examples (such as codemode's) no longer reach the agent as `\"`
+
 ## 0.2.8 (2026-12-01)
 
 

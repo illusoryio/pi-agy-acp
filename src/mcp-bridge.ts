@@ -18,7 +18,7 @@ import {
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { ToolSchema } from './protocol.ts'
-import { AGENT_TOOL_PREFIX, CALL_TOOL_NAME } from './history.ts'
+import { AGENT_TOOL_PREFIX, CALL_TOOL_NAME, renderToolSpec } from './history.ts'
 import { digest } from './util.ts'
 import { VERSION } from './version.ts'
 
@@ -535,11 +535,7 @@ export function consumeToolDelta(
     if (advertisedHash === hash) {
       lines.push(`[tool restored: ${AGENT_TOOL_PREFIX}${tool.name}]`)
     } else {
-      const spec = JSON.stringify({
-        name: tool.name,
-        description: tool.description,
-        parameters: tool.inputSchema,
-      })
+      const spec = renderToolSpec(tool)
       lines.push(
         advertisedHash !== undefined
           ? `[tool updated — direct ${AGENT_TOOL_PREFIX}${tool.name} is stale; invoke via ${AGENT_TOOL_PREFIX}${CALL_TOOL_NAME} with {"name":"${tool.name}","arguments":{...}}]: ${spec}`

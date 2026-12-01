@@ -3892,6 +3892,35 @@ test('dynamic tool updates distinguish restored vs modified schemas and preserve
   assert.match(schemaDelta, /"script"/)
 })
 
+test('the appended system prompt tells the agent to pass raw string arguments and carries codemode guidance unescaped', () => {
+  const description = [
+    'Run JavaScript that calls other tools. The input is raw JavaScript (not JSON, no code fence), run as an async function body.',
+    '- Optional first line: `// @options: {"max_output_tokens": 10000, "timeout_ms": 60000}`',
+    '### `read`',
+    'const text = await tools.read({ path: "/home/ubuntu/notes.md" })',
+    'Detailed nested tool reference. '.repeat(60),
+  ].join('\n')
+  const [codemode] = toBridgeTools([
+    {
+      name: 'codemode',
+      description,
+      parameters: { type: 'object', properties: { code: { type: 'string', description: 'Raw JavaScript source.' } }, required: ['code'] },
+    },
+  ])
+  // The advertised schema is compacted to its first sentence, so the raw-JavaScript guidance lives only in the append.
+  const advertised = compactBridgeTool(codemode)
+  assert.doesNotMatch(JSON.stringify(advertised), /not JSON/)
+
+  const appended = sessionSystemPrompt('base', [codemode])
+  assert.match(appended, /Tool arguments are raw values\./)
+  assert.match(appended, /never add JSON-style backslash escapes/)
+  assert.match(appended, /`codemode` tool takes raw JavaScript source/)
+  assert.ok(appended.includes(description))
+  assert.ok(appended.includes('"description":"Raw JavaScript source."'))
+  const instructions = appended.slice(appended.indexOf('<harness_tool_instructions>'))
+  assert.ok(!instructions.includes('\\"'))
+})
+
 test('session/new appends the Pi system prompt and full tool instructions, leaving the opening prompt to history and input', async (t) => {
   const { adapter, prompts } = makeRuntime(t)
   const oversizedTool = {
@@ -3941,7 +3970,7 @@ test('session/new appends the Pi system prompt and full tool instructions, leavi
   )
   assert.match(
     firstPrompt.system,
-    /<harness_tool_instructions>\n.*COMPACTED_TOOL_TAIL_MARKER.*\n<\/harness_tool_instructions>$/,
+    /<harness_tool_instructions>\n<tool name="bash">\n.*COMPACTED_TOOL_TAIL_MARKER\n<parameters>.*<\/parameters>\n<\/tool>\n<\/harness_tool_instructions>$/,
   )
   assert.equal(firstPrompt.text, 'first question')
 

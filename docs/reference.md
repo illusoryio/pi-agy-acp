@@ -133,11 +133,41 @@ Set environment variables before starting Pi:
 | `PI_AGY_HOME` | Dedicated directory for this extension's state. | `~/.pi/agent/cache/antigravity-acp` |
 | `PI_AGY_QUOTA_DISPLAY` | Startup quota display mode (`used` or `remaining`), overriding `settings.json` for startup. Invalid values are ignored; `/agy-acp quota <mode>` overrides it for the active session. | `settings.json`, then `used` |
 | `PI_AGY_DEBUG` | Set to `1` to print runtime warnings on `stderr` (silent by default to protect the TUI). | Unset (silent) |
+| `PI_AGY_NUDGE` | Set to `0` to turn the [keep-going nudge](#keep-going-nudge-pilot) off regardless of the allowlist. | Unset |
 | `AGY_CLI_AUTO_COMPACT_OVERRIDE` | Forwarded to `agy` to control its internal auto-compaction threshold (e.g. `80%`, or `0` to revert to `agy`'s server default). | `100%` (when unset) |
 
 ```sh
 PI_AGY_COMMAND=/absolute/path/to/agy pi -e ./index.ts
 ```
+
+### Keep-going nudge (pilot)
+
+When an `antigravity-acp` run ends with a reply that names a next step
+("Next:", "I will", "I'll", "proceeding to", "preparing to", "about to",
+"going to", "now running" in its last 600 characters) but has no question mark
+or decision request in its last 300 characters, the extension appends one
+message before Pi settles and the model continues:
+
+> Harness: you ended your turn after naming a next step. Do that step now. If something blocks it, say exactly what blocks it and what you already tried; don't hand off work you can do yourself.
+
+It fires only for a run that completed (no tool call, error, or abort) with no
+queued input, and at most once per prompt: a user message or a peer message
+(`herdr-tab-mail`, `peer-message`, `subagent-notification`) re-arms it.
+
+The nudge is off by default. It runs only in a Rex lane whose label (the name
+`tab_list` shows, resolved from `REX_SESSION` through `rex session ls --json`)
+is listed in `~/.pi/agent/agy-nudge.json` (or `$PI_CODING_AGENT_DIR/agy-nudge.json`):
+
+```json
+{"lanes": ["sdk"]}
+```
+
+The file is re-read on every check, so widening it needs no reload. Subagent
+workers (`PI_AGENT_ID`, `PI_REX_WORKER_ID`, or `PI_SUBAGENT_DEPTH` set) and
+herdr-core lanes are never nudged, and `PI_AGY_NUDGE=0` turns it off. Each
+nudge appends one line (`<time> nudge lane=<label> pid=<pid>`) to
+`<PI_AGY_HOME>/nudge.log`, and the session records it as an `agy-nudge`
+custom message.
 
 ### Stored data and authentication
 

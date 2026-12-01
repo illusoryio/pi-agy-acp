@@ -105,6 +105,7 @@ export function bridgeSystemPrompt(): string {
   return [
     'You are the primary model of a Pi coding agent session. The harness owns the conversation, the tools, and their permissions.',
     `Every harness tool is available to you under the prefix \`${AGENT_TOOL_PREFIX}\`: a tool named \`X\` in the harness instructions is the tool \`${AGENT_TOOL_PREFIX}X\`. If \`${AGENT_TOOL_PREFIX}X\` is absent from your direct tool declarations, invoke it via \`${AGENT_TOOL_PREFIX}${CALL_TOOL_NAME}\` with \`{"name":"X","arguments":{...}}\`. Use only these tools; pass arguments exactly as their schemas define.`,
+    'Tool arguments are raw values. Inside a string argument (code, commands, paths, text), write quotes and backslashes exactly as the target language needs them and never add JSON-style backslash escapes such as `\\"`. The `codemode` tool takes raw JavaScript source: write `tools.read({ path: "/tmp/a.txt" })` as plain JavaScript.',
     'The <system_instructions> and <harness_tool_instructions> blocks below are the harness instructions for the entire session. When the opening user message contains a <pi_history> block, treat it as the earlier part of this conversation and continue from the newest input after it without repeating completed actions.',
   ].join('\n')
 }
@@ -143,18 +144,22 @@ export function renderSessionInstructions(
     sections.push(`<system_instructions>\n${system}\n</system_instructions>`)
   }
   if (supplementalTools.length > 0) {
-    const entries = supplementalTools.map((t) =>
-      JSON.stringify({
-        name: t.name,
-        description: t.description,
-        parameters: t.inputSchema,
-      }),
-    )
     sections.push(
-      `<harness_tool_instructions>\n${entries.join('\n')}\n</harness_tool_instructions>`,
+      `<harness_tool_instructions>\n${supplementalTools.map(renderToolSpec).join('\n')}\n</harness_tool_instructions>`,
     )
   }
   return sections.join('\n\n')
+}
+
+/**
+ * Render a tool's full declaration with its description as raw text. A
+ * JSON-encoded description would show every quote in its examples as `\"`,
+ * which the agent can copy into its own string arguments.
+ * @param tool - the tool to declare.
+ * @returns a `<tool>` block with the raw description and the JSON parameter schema.
+ */
+export function renderToolSpec(tool: SupplementalTool): string {
+  return `<tool name="${tool.name}">\n${tool.description}\n<parameters>${JSON.stringify(tool.inputSchema)}</parameters>\n</tool>`
 }
 
 /**

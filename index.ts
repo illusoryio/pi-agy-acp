@@ -23,6 +23,7 @@ import {
   quotaForModel,
 } from './src/format.ts'
 import type { QuotaSnapshot } from './src/quota.ts'
+import { keepGoing } from './src/nudge.ts'
 
 export default function (
   pi: ExtensionAPI,
@@ -207,6 +208,9 @@ export default function (
     }
     updateStatus(ctx, activeRuntime?.quota.peek(), event.model)
   })
+  pi.on('agent_before_settle', (event) =>
+    keepGoing(event, config.provider, home),
+  )
   pi.on('agent_settled', (_event, ctx) => {
     // Pi 1.5.2 AgentSession._emitAgentSettled runs after tools and the run finish.
     activeRuntime?.settleSession(ctx.sessionManager.getSessionId())
