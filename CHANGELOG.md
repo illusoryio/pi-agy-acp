@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 (2026-12-01)
+
+
+### Features
+
+* **consult:** `agy_consult` takes `background: true`. The tool returns at once with a consult id; agy runs under an abort signal the extension owns, and the answer, verdict, or error arrives as an `agy-consult-result` follow-up message that wakes an idle session. Session shutdown kills running background consults. The default stays foreground
+
 ## 0.3.0 (2026-12-01)
 
 

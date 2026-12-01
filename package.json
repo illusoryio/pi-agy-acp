@@ -1,6 +1,6 @@
 {
   "name": "pi-agy-acp",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "license": "MIT",
   "description": "Google Antigravity extension for Pi: the agy_consult headless advisor/verifier tool, plus an opt-in ACP provider",

@@ -24,6 +24,7 @@ const ENV_KEYS = [
   'FAKE_CONSULT',
   'FAKE_CONSULT_LOG',
   'FAKE_CONSULT_PIDS',
+  'FAKE_CONSULT_DELAY_MS',
 ]
 
 function mount(t, behaviour = 'ok') {
@@ -55,6 +56,8 @@ function mount(t, behaviour = 'ok') {
     rmSync(root, { recursive: true, force: true })
   })
   const registered = { tools: new Map(), providers: [], commands: [] }
+  const handlers = new Map()
+  const messages = []
   extension({
     registerTool(definition) {
       registered.tools.set(definition.name, definition)
@@ -65,17 +68,24 @@ function mount(t, behaviour = 'ok') {
     registerCommand(name) {
       registered.commands.push(name)
     },
-    on() {},
+    on(event, handler) {
+      handlers.set(event, handler)
+    },
+    sendMessage(message, options) {
+      messages.push({ message, options })
+    },
   })
   const tool = registered.tools.get('agy_consult')
   const call = (params, signal) =>
     tool.execute('call-1', params, signal, undefined, { cwd: work })
-  const invocation = () => JSON.parse(readFileSync(join(root, 'argv.json'), 'utf8'))
-  const pids = () =>
-    existsSync(join(root, 'pids.json'))
-      ? JSON.parse(readFileSync(join(root, 'pids.json'), 'utf8'))
+  const readJson = (name) =>
+    existsSync(join(root, name))
+      ? JSON.parse(readFileSync(join(root, name), 'utf8'))
       : undefined
-  return { registered, call, invocation, pids, work }
+  const invocation = () => readJson('argv.json')
+  const pids = () => readJson('pids.json')
+  const shutdown = () => handlers.get('session_shutdown')({ reason: 'quit' }, {})
+  return { registered, call, invocation, pids, work, messages, shutdown }
 }
 
 const flag = (args, name) => args[args.indexOf(name) + 1]
@@ -194,6 +204,54 @@ test('the timeout kills agy and its child processes', async (t) => {
   const [agy, grandchild] = await waitFor(pids)
   await assert.rejects(pending, /timed out after 1s/)
   await waitFor(() => !alive(agy) && !alive(grandchild))
+})
+
+test('a background verify returns at once and the verdict arrives as a follow-up message', async (t) => {
+  const { call, invocation, messages } = mount(t)
+  process.env.FAKE_CONSULT_DELAY_MS = '500'
+  const controller = new AbortController()
+  const started = await call(
+    { task: 'verify PR', mode: 'verify', background: true },
+    controller.signal,
+  )
+  controller.abort()
+  const id = started.details.id
+  assert.match(
+    started.content[0].text,
+    new RegExp(`^agy_consult ${id} started in the background \\(verify, effort high, timeout 600s\\)`),
+  )
+  await waitFor(() => invocation())
+  assert.equal(messages.length, 0)
+  const [{ message, options }] = await waitFor(() => messages.length > 0 && messages)
+  assert.deepEqual(options, { triggerTurn: true, deliverAs: 'followUp' })
+  assert.equal(message.customType, 'agy-consult-result')
+  assert.equal(message.display, true)
+  assert.match(message.content, new RegExp(`^agy_consult ${id} \\(verify\\) finished after \\d+s\n`))
+  assert.match(message.content, /Verdict:\n\{\n  "verdict": "FAIL"/)
+  assert.equal(message.details.id, id)
+  assert.equal(message.details.mode, 'verify')
+  assert.equal(message.details.verdict.findings[0].smallestFix, 'return a + b')
+})
+
+test('a background agy failure arrives as an error message', async (t) => {
+  const { call, messages } = mount(t, 'fail')
+  const started = await call({ task: 'x', mode: 'advise', background: true })
+  const [{ message }] = await waitFor(() => messages.length > 0 && messages)
+  assert.match(
+    message.content,
+    new RegExp(`^agy_consult ${started.details.id} \\(advise\\) failed after \\d+s: .*exited with code 3: error: not signed in`),
+  )
+  assert.match(message.details.error, /exited with code 3/)
+})
+
+test('session shutdown kills a running background consult without a message', async (t) => {
+  const { call, pids, messages, shutdown } = mount(t, 'hang')
+  await call({ task: 'x', mode: 'advise', background: true })
+  const [agy, grandchild] = await waitFor(pids)
+  await shutdown()
+  await waitFor(() => !alive(agy) && !alive(grandchild))
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  assert.equal(messages.length, 0)
 })
 
 test('the abort signal kills agy and its child processes', async (t) => {

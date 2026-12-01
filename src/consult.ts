@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent'
 import { Type } from 'typebox'
@@ -185,15 +186,57 @@ export function registerConsultTool(
   command: string,
   run: CommandRunner,
 ): void {
+  const running = new Map<string, AbortController>()
+  pi.on('session_shutdown', () => {
+    for (const controller of running.values()) controller.abort()
+    running.clear()
+  })
+
+  function startInBackground(request: ConsultRequest, timeoutMs: number) {
+    const binary = resolveAgyBinary(command)
+    const id = randomUUID().slice(0, 8)
+    const controller = new AbortController()
+    const startedAt = Date.now()
+    running.set(id, controller)
+    const report = (outcome: string, content: string, details: object) => {
+      running.delete(id)
+      if (controller.signal.aborted) return
+      const elapsedSec = Math.round((Date.now() - startedAt) / 1000)
+      pi.sendMessage(
+        {
+          customType: 'agy-consult-result',
+          content: `agy_consult ${id} (${request.mode}) ${outcome} after ${elapsedSec}s${content}`,
+          display: true,
+          details: { id, mode: request.mode, elapsedSec, ...details },
+        },
+        { triggerTurn: true, deliverAs: 'followUp' },
+      )
+    }
+    consult(run, binary, request, timeoutMs, controller.signal).then(
+      (result) => report('finished', `\n\n${formatResult(result)}`, result),
+      (error: Error) => report('failed', `: ${error.message}`, { error: error.message }),
+    )
+    return {
+      content: [
+        {
+          type: 'text' as const,
+          text: `agy_consult ${id} started in the background (${request.mode}, effort ${request.effort}, timeout ${timeoutMs / 1000}s); the result arrives as a message`,
+        },
+      ],
+      details: { id },
+    }
+  }
+
   pi.registerTool({
     name: 'agy_consult',
     label: 'Antigravity consult',
     description:
-      'Ask Antigravity (the official agy CLI, run headless in plan mode and sandboxed) for advice or an independent verification. agy reads files under cwd but cannot edit files or run shell commands, so put diffs or command output in the task. verify mode returns a verdict object {verdict: PASS|PARTIAL|FAIL, head?, findings[]}.',
+      'Ask Antigravity (the official agy CLI, run headless in plan mode and sandboxed) for advice or an independent verification. agy reads files under cwd but cannot edit files or run shell commands, so put diffs or command output in the task. verify mode returns a verdict object {verdict: PASS|PARTIAL|FAIL, head?, findings[]}. With background: true it returns at once with a consult id and the result arrives later as a message.',
     promptSnippet:
       'Ask Antigravity (agy) for read-only advice or an independent verification verdict',
     promptGuidelines: [
       'Use agy_consult for a second opinion or a cross-vendor verification; agy_consult cannot run commands, so include any diff it must review in the task.',
+      'Pass background: true to agy_consult when you have other work to do while agy thinks; it returns at once and the result arrives later as a message.',
     ],
     parameters: Type.Object({
       task: Type.String({ description: 'The question, or the change and claim to verify.' }),
@@ -205,18 +248,27 @@ export function registerConsultTool(
       timeoutSec: Type.Optional(
         Type.Number({ minimum: 1, description: `Defaults to ${DEFAULT_TIMEOUT_SEC}.` }),
       ),
+      background: Type.Optional(
+        Type.Boolean({
+          description:
+            'Return at once with a consult id and deliver the result later as a message. Defaults to false.',
+        }),
+      ),
     }),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      const request: ConsultRequest = {
+        task: params.task,
+        mode: params.mode,
+        cwd: resolve(ctx.cwd, (params.cwd ?? '.').replace(/^@/, '')),
+        effort: params.effort ?? DEFAULT_EFFORT,
+      }
+      const timeoutMs = (params.timeoutSec ?? DEFAULT_TIMEOUT_SEC) * 1000
+      if (params.background) return startInBackground(request, timeoutMs)
       const result = await consult(
         run,
         resolveAgyBinary(command),
-        {
-          task: params.task,
-          mode: params.mode,
-          cwd: resolve(ctx.cwd, (params.cwd ?? '.').replace(/^@/, '')),
-          effort: params.effort ?? DEFAULT_EFFORT,
-        },
-        (params.timeoutSec ?? DEFAULT_TIMEOUT_SEC) * 1000,
+        request,
+        timeoutMs,
         signal,
       )
       return {

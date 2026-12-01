@@ -51,6 +51,7 @@ Any Pi session can call `agy_consult`:
 | `cwd` | Directory agy reads; defaults to the session's cwd. |
 | `effort` | `low`, `medium`, `high` (default), or `xhigh`. |
 | `timeoutSec` | Defaults to 600. The timeout and Pi's abort kill agy's whole process tree. |
+| `background` | Defaults to `false`. With `true`, the tool returns at once with a consult id and the result or error arrives later as an `agy-consult-result` message that wakes an idle session. |
 
 The tool runs, in `cwd`:
 

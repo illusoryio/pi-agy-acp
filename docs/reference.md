@@ -30,6 +30,21 @@ tail. The timeout and Pi's abort signal kill the `agy` process group
 user's own environment and sign-in. It does not read, copy, or pass
 `antigravity-oauth-token`, and it does not use `PI_AGY_HOME`.
 
+With `background: true` the tool returns at once with
+`agy_consult <id> started in the background (<mode>, effort <effort>, timeout <n>s)`.
+agy runs the same argv under an abort signal the extension owns, so Pi's abort
+of the tool call does not stop it. When agy settles, the extension sends one
+`agy-consult-result` custom message with `triggerTurn: true` and
+`deliverAs: "followUp"`:
+
+| Outcome | Content | `details` |
+| --- | --- | --- |
+| Answer or verdict | `agy_consult <id> (<mode>) finished after <n>s`, then the foreground result text | `{id, mode, elapsedSec, answer, verdict?, deniedActions, conversationId?}` |
+| Error or timeout | `agy_consult <id> (<mode>) failed after <n>s: <error>` | `{id, mode, elapsedSec, error}` |
+
+`session_shutdown` kills every running background consult's process tree and
+sends no message for it.
+
 ## Commands
 
 The `/agy-acp` command registers only with `PI_AGY_PROVIDER=1`; see
