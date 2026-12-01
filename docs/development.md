@@ -21,9 +21,9 @@ pi -e ./index.ts
 1. `index.ts` registers the `antigravity-acp` provider and Pi lifecycle hooks.
    The first live request starts `agy acp --process-per-session` and a loopback
    MCP HTTP/SSE bridge.
-2. Session creation appends only a static MCP tool-routing preamble to `agy`'s
-   system prompt. Pi's system prompt, compacted tool schemas, and replayed
-   history travel in the opening prompt within the 160,000-byte replay budget;
+2. Session creation and resume append the MCP tool-routing preamble, Pi's
+   system prompt, and compacted tool schemas to `agy`'s system prompt. Replayed
+   history travels in the opening prompt within the 160,000-byte replay budget;
    subsequent turns on an intact history prefix reuse the session and send only
    new input and tool deltas.
 3. Model tool calls pause at the MCP bridge while Pi executes them. Pi receives

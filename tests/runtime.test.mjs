@@ -41,9 +41,9 @@ import { deferred, digest } from '../src/util.ts'
 import {
   bridgeSystemPrompt,
   EMPTY_INPUT_CONTINUATION,
-  openingPrompts,
   renderSessionInstructions,
   REPLAY_BUDGET_BYTES,
+  sessionSystemPrompt,
 } from '../src/history.ts'
 import {
   assertSupportedAgyVersion,
@@ -1259,9 +1259,10 @@ test('bounded replay drops the oldest history, closes the block, and keeps the l
   )
   const replay = prompts().at(-1)
   assert.notEqual(replay.session, prompts()[0].session)
+  assert.match(replay.text, /^<pi_history>\n/)
   assert.match(
-    replay.text,
-    /^<system_instructions>\nYou are Pi\.\n<\/system_instructions>\n\n<pi_history>\n/,
+    replay.system,
+    /<system_instructions>\nYou are Pi\.\n<\/system_instructions>$/,
   )
   assert.match(replay.text, /\n<\/pi_history>\n\nLATEST /)
   assert.ok(replay.text.endsWith(latest))
@@ -3863,6 +3864,10 @@ test('dynamic tool updates distinguish restored vs modified schemas and preserve
   assert.match(promptText, /<system_instructions>\nbase\n<\/system_instructions>/)
   assert.match(promptText, /<harness_tool_instructions>/)
   assert.match(promptText, /UNIQUE_TAIL_MARKER/)
+  const appended = sessionSystemPrompt('base', initialRaw)
+  assert.ok(appended.startsWith(`${bridgeSystemPrompt()}\n\n<system_instructions>\nbase\n`))
+  assert.ok(appended.endsWith('</harness_tool_instructions>'))
+  assert.match(appended, /UNIQUE_TAIL_MARKER/)
 
   const conv = {
     advertisedToolDigests: new Map(initialRaw.map((tool) => [tool.name, digest(tool)])),
@@ -3887,7 +3892,7 @@ test('dynamic tool updates distinguish restored vs modified schemas and preserve
   assert.match(schemaDelta, /"script"/)
 })
 
-test('session/new keeps a static bridge system prompt while opening and rebuilt prompts carry harness instructions within budget', async (t) => {
+test('session/new appends the Pi system prompt and full tool instructions, leaving the opening prompt to history and input', async (t) => {
   const { adapter, prompts } = makeRuntime(t)
   const oversizedTool = {
     name: 'bash',
@@ -3920,7 +3925,7 @@ test('session/new keeps a static bridge system prompt while opening and rebuilt 
     tools: [oversizedTool],
   }
 
-  // Turn 1: fresh session delivers caller system + compacted tool instructions in the opening prompt.
+  // Turn 1: the append carries the caller system prompt and the compacted tool's full instructions.
   const step1 = await collect(
     adapter.stream({
       ...base,
@@ -3929,20 +3934,18 @@ test('session/new keeps a static bridge system prompt while opening and rebuilt 
   )
   assert.equal(finishOf(step1).reason.kind, 'stop')
   const firstPrompt = prompts()[0]
-  assert.equal(firstPrompt.system, bridgeSystemPrompt())
-  assert.doesNotMatch(
+  assert.ok(firstPrompt.system.startsWith(bridgeSystemPrompt()))
+  assert.match(
     firstPrompt.system,
-    /running inside pi|<docs>|COMPACTED_TOOL_TAIL_MARKER/,
+    /<system_instructions>\nYou are a coding assistant running inside pi[\s\S]*<\/docs>\n<\/system_instructions>/,
   )
   assert.match(
-    firstPrompt.text,
-    /^<system_instructions>\nYou are a coding assistant running inside pi/,
+    firstPrompt.system,
+    /<harness_tool_instructions>\n.*COMPACTED_TOOL_TAIL_MARKER.*\n<\/harness_tool_instructions>$/,
   )
-  assert.match(firstPrompt.text, /<harness_tool_instructions>/)
-  assert.match(firstPrompt.text, /COMPACTED_TOOL_TAIL_MARKER/)
-  assert.ok(firstPrompt.text.endsWith('\n\nfirst question'))
+  assert.equal(firstPrompt.text, 'first question')
 
-  // Turn 2: reusing the session omits the opening instruction blocks.
+  // Turn 2: reusing the session sends only the new input under the same append.
   const step2 = await collect(
     adapter.stream({
       ...base,
@@ -3957,14 +3960,19 @@ test('session/new keeps a static bridge system prompt while opening and rebuilt 
   assert.equal(finishOf(step2).reason.kind, 'stop')
   const secondPrompt = prompts()[1]
   assert.equal(secondPrompt.session, firstPrompt.session)
+  assert.equal(secondPrompt.system, firstPrompt.system)
   assert.equal(secondPrompt.text, 'follow-up question')
 
-  // Turn 3: rebuilding after a system prompt update budgets <system_instructions> + <harness_tool_instructions> + <pi_history> inside REPLAY_BUDGET_BYTES.
+  // Turn 3: a changed system prompt opens a new session whose append carries
+  // the new prompt whole, while <pi_history> gets the entire replay budget.
   const largeSys = {
     id: 'sys-updated',
     role: 'system',
     content: [
-      { type: 'text', text: `Updated harness rules ${'r'.repeat(60_000)}` },
+      {
+        type: 'text',
+        text: `Updated harness rules ${'r'.repeat(140_000)} SYSTEM_TAIL_MARKER`,
+      },
     ],
     source: { kind: 'system-prompt' },
   }
@@ -3985,16 +3993,22 @@ test('session/new keeps a static bridge system prompt while opening and rebuilt 
     }),
   )
   assert.equal(finishOf(step3).reason.kind, 'stop')
+  assert.equal(prompts().length, 3, 'no prompt besides the live turn')
   const rebuiltPrompt = prompts()[2]
   assert.notEqual(rebuiltPrompt.session, firstPrompt.session)
-  assert.equal(rebuiltPrompt.system, bridgeSystemPrompt())
+  assert.match(
+    rebuiltPrompt.system,
+    /<system_instructions>\nUpdated harness rules r+ SYSTEM_TAIL_MARKER\n<\/system_instructions>/,
+  )
+  assert.match(rebuiltPrompt.system, /COMPACTED_TOOL_TAIL_MARKER/)
+  assert.doesNotMatch(
+    rebuiltPrompt.text,
+    /<system_instructions>|<harness_tool_instructions>|Updated harness rules/,
+  )
   assert.match(
     rebuiltPrompt.text,
-    /^<system_instructions>\nUpdated harness rules /,
+    /^<pi_history>\n\[Earlier 1 history messages omitted[\s\S]*HIST-2[\s\S]*HIST-3/,
   )
-  assert.match(rebuiltPrompt.text, /<harness_tool_instructions>/)
-  assert.match(rebuiltPrompt.text, /COMPACTED_TOOL_TAIL_MARKER/)
-  assert.match(rebuiltPrompt.text, /<pi_history>\n\[Earlier /)
   assert.ok(rebuiltPrompt.text.endsWith('after system update'))
   assert.ok(
     Buffer.byteLength(rebuiltPrompt.text, 'utf8') <= REPLAY_BUDGET_BYTES,
@@ -5698,8 +5712,9 @@ test('idle sweep + front reap resumes session via session/resume with fresh MCP 
   assert.equal(promptEntries[1].model, 'gemini-4-neon')
   assert.equal(promptEntries[1].level, 'low')
   assert.equal(promptEntries[1].text, 'second turn')
-  assert.doesNotMatch(promptEntries[1].text, /<pi_history>/)
-  assert.doesNotMatch(promptEntries[1].text, /<system_instructions>/)
+  // agy drops the appended system prompt on resume unless it is sent again.
+  assert.equal(promptEntries[1].system, promptEntries[0].system)
+  assert.match(promptEntries[1].system, /<system_instructions>\nYou are Pi\.\n<\/system_instructions>$/)
 })
 
 test('session/resume falls back to session/new + replayPrompt and cleans artifacts on -32603 and -32002', async (t) => {
@@ -5752,7 +5767,7 @@ test('session/resume falls back to session/new + replayPrompt and cleans artifac
   )
   assert.equal(existsSync(join(rt1.home, 'agy', 'brain', sid1)), false)
   assert.match(rt1.prompts()[1].text, /<pi_history>/)
-  assert.match(rt1.prompts()[1].text, /<system_instructions>/)
+  assert.match(rt1.prompts()[1].system, /<system_instructions>\nYou are Pi\./)
   assert.match(rt1.prompts()[1].text, /after missing db/)
 
   // Case 2: -32002 (explicit JSON-RPC remote error).
@@ -5881,7 +5896,7 @@ test('history or system prompt divergence while dormant skips session/resume and
     }),
   )
   assert.equal(existsSync(dbHist), false)
-  assert.match(prompts()[3].text, /<system_instructions>/)
+  assert.match(prompts()[3].system, /<system_instructions>\nYou are Pi\./)
   assert.equal(
     mcps().some((entry) => entry.resumed === true),
     false,
@@ -5996,11 +6011,13 @@ test('explicit resetConversations, dispose, and binary upgrade delete dormant se
   assert.match(rt3.prompts()[1].text, /<pi_history>/)
 })
 
-test('an opening prompt over agy single-input limit sends instructions first and keeps history and input whole', async (t) => {
+test('a system prompt over agy single-input limit travels whole in the append and leaves one opening prompt', async (t) => {
   const { adapter, prompts } = makeRuntime(t)
   const bigSys = {
     ...sys,
-    content: [{ type: 'text', text: `You are Pi.\n${'S'.repeat(160_000)}` }],
+    content: [
+      { type: 'text', text: `You are Pi.\n${'S'.repeat(160_000)}\nSYSTEM-TAIL` },
+    ],
   }
   const chunks = await collect(
     adapter.stream({
@@ -6017,37 +6034,10 @@ test('an opening prompt over agy single-input limit sends instructions first and
   )
   assert.equal(finishOf(chunks).reason.kind, 'stop')
   const sent = prompts()
-  assert.equal(sent.length, 2, 'instructions and live input go in two prompts')
-  assert.equal(sent[0].session, sent[1].session)
-  for (const p of sent)
-    assert.ok(Buffer.byteLength(p.text, 'utf8') <= 192_000, 'each prompt fits agy')
-  assert.match(sent[0].text, /<system_instructions>/)
-  assert.doesNotMatch(sent[0].text, /FINAL-QUESTION/)
-  assert.doesNotMatch(sent[1].text, /<system_instructions>/)
-  assert.match(sent[1].text, /<pi_history>[\s\S]*earlier answer[\s\S]*<\/pi_history>/)
-  assert.match(sent[1].text, /FINAL-QUESTION$/)
-  assert.match(textOf(chunks), /FINAL-QUESTION$/, 'only the live turn streams to Pi')
-})
-
-test('instructions larger than one agy input split into several preludes ahead of the live prompt', () => {
-  const tools = Array.from({ length: 30 }, (_, i) => ({
-    name: `tool_${i}`,
-    description: `line\n${'d'.repeat(2_000)}`,
-    inputSchema: { type: 'object' },
-  }))
-  const prompts = openingPrompts(
-    [user('h1', 'earlier question')],
-    [user('u1', `${'q'.repeat(40_000)} LIVE-INPUT`)],
-    { system: `rules\n${'line of rules\n'.repeat(10_500)}`, supplementalTools: tools },
-  )
-  assert.equal(prompts.length, 3)
-  for (const blocks of prompts) {
-    const bytes = blocks.reduce((n, b) => n + Buffer.byteLength(b.text, 'utf8'), 0)
-    assert.ok(bytes <= 192_000, `prompt of ${bytes} bytes fits agy`)
-  }
-  assert.match(prompts[0][0].text, /part 1 of 2\. .*More harness instructions follow/)
-  assert.match(prompts[1][0].text, /<\/harness_tool_instructions>[\s\S]*part 2 of 2\./)
-  const live = prompts[2].map((b) => b.text).join('')
-  assert.match(live, /<pi_history>[\s\S]*earlier question/)
-  assert.match(live, /LIVE-INPUT$/)
+  assert.equal(sent.length, 1, 'the live turn is the only prompt')
+  assert.match(sent[0].system, /\nSYSTEM-TAIL\n<\/system_instructions>$/)
+  assert.ok(Buffer.byteLength(sent[0].text, 'utf8') <= 192_000, 'the prompt fits agy')
+  assert.doesNotMatch(sent[0].text, /<system_instructions>|SSSS/)
+  assert.match(sent[0].text, /^<pi_history>[\s\S]*earlier answer[\s\S]*<\/pi_history>/)
+  assert.match(sent[0].text, /FINAL-QUESTION$/)
 })

@@ -48,12 +48,11 @@ import {
 import {
   AGENT_TOOL_PREFIX,
   CALL_TOOL_NAME,
-  bridgeSystemPrompt,
   inputPrompt,
   MCP_SERVER_NAME,
-  openingPrompts,
-  renderSessionInstructions,
   renderTranscript,
+  replayPrompt,
+  sessionSystemPrompt,
   splitSystem,
   type AcpPromptBlock,
 } from './history.ts'
@@ -769,7 +768,6 @@ export class AntigravityRuntime {
         }
 
         let plan = this.plan(conv, split.system, split.messages)
-        let supplementalTools: readonly BridgeTool[] = []
         let resumed = false
         if (conv.sessionId === undefined) {
           const resumable = this.resumableSessions.get(conv.key)
@@ -783,19 +781,18 @@ export class AntigravityRuntime {
             if (resumeInput === undefined) {
               // History or system prompt diverged while dormant: discard persisted session DB.
               removeSessionArtifacts(this.home, resumable.sessionId)
-            } else {
-              const resumedTools = await this.resumeSession(
+            } else if (
+              await this.resumeSession(
                 conv,
                 resumable,
+                split.system,
                 tools,
                 proc,
               )
-              if (resumedTools !== undefined) {
-                supplementalTools = resumedTools
-                plan = { rebuild: false, history: [], input: resumeInput }
-                resumed = true
-                effort = this.effectiveEffort(options.model, requestedEffort)
-              }
+            ) {
+              plan = { rebuild: false, history: [], input: resumeInput }
+              resumed = true
+              effort = this.effectiveEffort(options.model, requestedEffort)
             }
           }
         }
@@ -804,7 +801,7 @@ export class AntigravityRuntime {
           this.assertOwner(proc, conv)
           if (conv.sessionId === undefined) {
             conv.systemHash = digest(split.system)
-            supplementalTools = await this.openSession(conv, tools, proc)
+            await this.establishSession(conv, split.system, tools, proc)
             effort = this.effectiveEffort(options.model, requestedEffort)
           }
         }
@@ -812,34 +809,14 @@ export class AntigravityRuntime {
         effort = await this.select(conv, proc, options.model, effort)
         this.assertOwner(proc, conv, conv.sessionId)
         let blocks: AcpPromptBlock[]
-        let preludes: AcpPromptBlock[][] = []
         if (plan.rebuild) {
-          const prompts = openingPrompts(plan.history, plan.input, {
-            system: split.system,
-            supplementalTools,
-          })
-          blocks = prompts[prompts.length - 1] as AcpPromptBlock[]
-          preludes = prompts.slice(0, -1)
+          blocks = replayPrompt(plan.history, plan.input)
         } else {
           blocks = inputPrompt(plan.input)
-          if (supplementalTools.length > 0) {
-            const toolInstructions = renderSessionInstructions(
-              '',
-              supplementalTools,
-            )
-            if (toolInstructions.length > 0)
-              blocks.unshift({ type: 'text', text: toolInstructions })
-          }
           const toolDelta = consumeToolDelta(conv, tools)
           if (toolDelta.length > 0)
             blocks.unshift({ type: 'text', text: `${toolDelta}\n\n` })
         }
-        for (const prelude of preludes) {
-          if (options.signal?.aborted) break
-          await this.runPrelude(conv, proc, prelude, options.signal)
-        }
-        // A session holding instructions without its history must be rebuilt.
-        if (preludes.length > 0 && options.signal?.aborted) conv.dirty = true
         if (options.signal?.aborted) {
           this.dropTurn(conv, 'The harness cancelled this request.')
           yield {
@@ -1086,22 +1063,17 @@ export class AntigravityRuntime {
     }
   }
 
-  private openSession(
-    conv: Conversation,
-    tools: readonly BridgeTool[],
-    proc: AcpProcess,
-  ): Promise<readonly BridgeTool[]> {
-    return this.establishSession(conv, tools, proc)
-  }
-
+  /** @returns false when `agy` refused the resume and the caller must open a new session. */
   private async resumeSession(
     conv: Conversation,
     resumable: ResumableSession,
+    system: string,
     tools: readonly BridgeTool[],
     proc: AcpProcess,
-  ): Promise<readonly BridgeTool[] | undefined> {
+  ): Promise<boolean> {
     try {
-      return await this.establishSession(conv, tools, proc, resumable)
+      await this.establishSession(conv, system, tools, proc, resumable)
+      return true
     } catch (error) {
       if (error instanceof JsonRpcRemoteError && this.owns(proc, conv)) {
         this.host.log.warn(
@@ -1109,18 +1081,24 @@ export class AntigravityRuntime {
         )
         this.clearSession(conv)
         removeSessionArtifacts(this.home, resumable.sessionId)
-        return undefined
+        return false
       }
       throw mapError(error)
     }
   }
 
+  /**
+   * Open (`session/new`) or resume (`session/resume`) the ACP session. Both
+   * append the complete session system prompt: `agy` keeps no appended prompt
+   * across a resume, and takes it outside its single-input limit.
+   */
   private async establishSession(
     conv: Conversation,
+    system: string,
     tools: readonly BridgeTool[],
     proc: AcpProcess,
     resumable?: ResumableSession,
-  ): Promise<readonly BridgeTool[]> {
+  ): Promise<void> {
     this.assertOwner(proc, conv)
     try {
       syncOAuthToken(this.home)
@@ -1157,7 +1135,7 @@ export class AntigravityRuntime {
       _meta: {
         antigravity: {
           systemPrompt: {
-            append: bridgeSystemPrompt(),
+            append: sessionSystemPrompt(system, supplementalTools),
           },
         },
       },
@@ -1240,7 +1218,6 @@ export class AntigravityRuntime {
         )
       )
         this.host.onModelsChanged()
-      return supplementalTools
     } catch (error) {
       this.clearSession(conv)
       if (resumable !== undefined) throw error
@@ -1653,32 +1630,6 @@ export class AntigravityRuntime {
     conv.advertisedToolDigests.clear()
     conv.knownTools.clear()
     conv.reportedToolCalls.clear()
-  }
-
-  /**
-   * Deliver one prelude of session instructions before the live turn. No turn
-   * is bound while it runs, so the agent's reply is dropped and any tool call
-   * it attempts is refused by {@link callTool}.
-   */
-  private async runPrelude(
-    conv: Conversation,
-    proc: AcpProcess,
-    blocks: AcpPromptBlock[],
-    signal: AbortSignal | undefined,
-  ): Promise<void> {
-    this.assertOwner(proc, conv, conv.sessionId)
-    const sessionId = conv.sessionId as string
-    const cancel = () => proc.cancel(sessionId)
-    signal?.addEventListener('abort', cancel, { once: true })
-    try {
-      await proc.prompt(sessionId, blocks)
-    } catch (error) {
-      conv.dirty = true
-      throw mapError(error)
-    } finally {
-      signal?.removeEventListener('abort', cancel)
-    }
-    this.assertOwner(proc, conv, conv.sessionId)
   }
 
   private startPrompt(

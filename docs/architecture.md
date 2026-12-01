@@ -26,16 +26,24 @@ Working directory is `<PI_AGY_HOME>/workspace`. ACP JSON-RPC timeouts:
 | `session/close` | 15 s |
 | `session/prompt` | None (bounded by turn/abort lifecycle) |
 
-### Opening prompt and replay budget
+### Appended system prompt and replay budget
 
-- `session/new` attaches only a static MCP routing preamble
-  (`bridgeSystemPrompt()`). Live sessions register the local `pi` MCP server;
-  discovery (`warmup`) sessions pass `mcpServers: []`.
-- Pi's system prompt (`<system_instructions>`), supplemental tool schemas
-  (`<harness_tool_instructions>`), and trailing live input are always emitted
-  complete. `<pi_history>` fills the remaining bytes of the 160,000-byte replay
-  budget (`REPLAY_BUDGET_BYTES`, kept under `agy`'s 192,000-byte single
-  `USER_INPUT` limit) newest-first.
+- `session/new` and `session/resume` both send
+  `_meta.antigravity.systemPrompt.append` = `sessionSystemPrompt()`: the static
+  MCP routing preamble, Pi's system prompt (`<system_instructions>`), and the
+  full schemas of compacted tools (`<harness_tool_instructions>`). `agy` takes
+  the append outside its 192,000-byte single-`USER_INPUT` limit and keeps none
+  of it across `session/resume`, so a resume sends it again. Live sessions
+  register the local `pi` MCP server; discovery (`warmup`) sessions pass
+  `mcpServers: []`.
+- A changed Pi system prompt changes the session's system digest, so the next
+  request opens a new session with the new append instead of reusing or
+  resuming the old one. Tool-set changes stay in-band as
+  `<harness_tool_update>` deltas (below).
+- The opening prompt carries only `<pi_history>` and the trailing live input.
+  The input is always complete; `<pi_history>` fills the rest of the
+  160,000-byte replay budget (`REPLAY_BUDGET_BYTES`, kept under `agy`'s
+  single-`USER_INPUT` limit) newest-first.
 - If the single newest history item is an oversized tool result and remaining
   budget exceeds 1,024 bytes, it is head-truncated on UTF-8 code-point
   boundaries. Historical images render as `[image]`; trailing user images and
@@ -47,7 +55,8 @@ Working directory is `<PI_AGY_HOME>/workspace`. ACP JSON-RPC timeouts:
 - Tool schemas larger than `1,350` UTF-8 bytes (`MAX_EAGER_BRIDGE_TOOL_BYTES`,
   below `agy`'s ~1,500-byte lazy threshold) are compacted in up to two passes
   (shortening descriptions while preserving parameter names, types, `required`,
-  and `enum`), with full schemas emitted in `<harness_tool_instructions>`.
+  and `enum`), with full schemas carried in the appended
+  `<harness_tool_instructions>`.
 - Subsequent turns compare 24-hex SHA-256 tool digests and emit
   `<harness_tool_update>` lines (restored, updated, added, disabled) prepended
   to the prompt or attached to deferred tool-result suffixes. Newly added or

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.8 (2026-12-01)
+
+
+### Bug Fixes
+
+* **session:** send Pi's system prompt and compacted tool instructions through `session/new` and `session/resume` `_meta.antigravity.systemPrompt.append` instead of the opening user message, so `<pi_history>` gets the whole 160,000-byte replay budget; the 0.2.6 prelude split is removed
+
 ## [0.2.5](https://github.com/fdkevin0/pi-agy-acp/compare/v0.2.4...v0.2.5) (2026-11-28)
 
 
